@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MC网易版 皮肤UUID注册包生成工具</title>
+    <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/file-saver@2.0.5/dist/FileSaver.min.js"></script>
+    <style>
+        * {
+            box-sizing: border-box;
+            font-family: system-ui, sans-serif;
+        }
+        body {
+            max-width: 820px;
+            margin: 30px auto;
+            padding: 0 20px;
+            background: #1a1a2e;
+            color: #eee;
+        }
+        .card {
+            background: #22223b;
+            padding: 24px;
+            border-radius: 12px;
+            margin-bottom: 16px;
+        }
+        label {
+            display: block;
+            margin: 12px 0 6px;
+        }
+        .radio-group{
+            display:flex;
+            gap:24px;
+            margin:8px 0;
+        }
+        .radio-item{
+            display:flex;
+            align-items:center;
+            gap:6px;
+        }
+        input[type="text"], textarea {
+            width: 100%;
+            padding: 10px;
+            border-radius: 6px;
+            border: none;
+            font-size: 14px;
+            background: #333352;
+            color: #fff;
+        }
+        button {
+            padding: 11px 18px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: bold;
+            margin: 6px 4px;
+        }
+        .btn-primary {
+            background: #6366f1;
+            color: white;
+        }
+        .btn-success {
+            background: #22c55e;
+            color: white;
+        }
+        .btn-file {
+            background: #0891b2;
+            color: white;
+        }
+        .tip {
+            font-size: 13px;
+            color: #a5b4fc;
+        }
+        .error {
+            color: #f87171;
+        }
+        .success-text{
+            color:#4ade80;
+        }
+        .row-group{
+            display:flex;
+            gap:12px;
+            flex-wrap:wrap;
+        }
+        .copyright {
+            margin-top:30px;
+            font-size:12px;
+            color:#94a3b8;
+            text-align:center;
+        }
+    </style>
+</head>
+<body>
+    <div class="card">
+        <h2>🎮 我的世界网易版 | 皮肤UUID注册包生成器</h2>
+        <p class="tip">所有运算在本地浏览器完成，文件不会上传外网</p>
+
+        <label>皮肤名称</label>
+        <input type="text" id="skinName" placeholder="输入皮肤名称，禁止特殊符号、敏感词">
+        <div id="nameTip" class="tip"></div>
+
+        <label>UUID（点击按钮自动生成）</label>
+        <input type="text" id="uuidInput" readonly placeholder="点击【生成UUID】">
+        <div id="uuidTip" class="tip"></div>
+
+        <label>手臂模型类型</label>
+        <div class="radio-group">
+            <div class="radio-item">
+                <input type="radio" name="armModel" id="modelNormal" value="false" checked>
+                <label for="modelNormal">原版宽手臂（is_slim: false）</label>
+            </div>
+            <div class="radio-item">
+                <input type="radio" name="armModel" id="modelSlim" value="true">
+                <label for="modelSlim">纤细细手臂（is_slim: true）</label>
+            </div>
+        </div>
+
+        <label>皮肤PNG文件 <span class="tip">(可选！可不填)</span></label>
+        <input type="file" id="skinFile" accept=".png">
+        <div id="fileTip" class="tip"></div>
+
+        <div style="margin-top:16px;" class="row-group">
+            <button class="btn-primary" id="genUuidBtn">生成UUID</button>
+            <button class="btn-success" id="downloadJsonBtn">仅下载 skin_info.json</button>
+            <button class="btn-file" id="packZipBtn">打包ZIP（JSON + PNG）</button>
+        </div>
+        <p class="tip">⚠️ 打包ZIP模式需要上传PNG；仅下载JSON不需要图片文件</p>
+    </div>
+
+    <div class="card">
+        <h3>预览生成的JSON配置</h3>
+        <textarea id="jsonPreview" rows="13" readonly placeholder="生成UUID后自动预览JSON"></textarea>
+    </div>
+
+    <div class="copyright">
+        © 2026 MC皮肤注册工具 | 猫娘辅助开发项目 · 仅供个人模组素材制作使用<br>
+        请遵守网易《我的世界》用户协议，禁止用于违规内容制作
+    </div>
+
+    <script>
+        const uuidCache = new Set();
+        let skinBlob = null;
+
+        const uuidInput = document.getElementById('uuidInput');
+        const skinName = document.getElementById('skinName');
+        const skinFile = document.getElementById('skinFile');
+        const jsonPreview = document.getElementById('jsonPreview');
+        const genUuidBtn = document.getElementById('genUuidBtn');
+        const downloadJsonBtn = document.getElementById('downloadJsonBtn');
+        const packZipBtn = document.getElementById('packZipBtn');
+        const radioList = document.querySelectorAll('input[name="armModel"]');
+
+        // UUID v4 生成
+        function generateUUID() {
+            return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+                const r = Math.random() * 16 | 0;
+                const v = c === 'x' ? r : (r & 0x3 | 0x8);
+                return v.toString(16);
+            });
+        }
+
+        // 皮肤名校验
+        function validateName(name) {
+            const errBox = document.getElementById("nameTip");
+            const illegalReg = /[`~!@#$%^&*()+=|{}':;',\[\].<>/?~！@#￥%……&*（）——+{}|【】；‘’“”，。、？]/;
+            const trimName = name.trim();
+            if(trimName.length < 2){
+                errBox.innerHTML = `<span class="error">名称至少2个字符</span>`;
+                return false;
+            }
+            if(trimName.length > 24){
+                errBox.innerHTML = `<span class="error">名称不能超过24字符</span>`;
+                return false;
+            }
+            if(illegalReg.test(trimName)){
+                errBox.innerHTML = `<span class="error">包含非法特殊符号，请删除</span>`;
+                return false;
+            }
+            errBox.innerHTML = `<span class="success-text">✅ 名称格式正常</span>`;
+            return true;
+        }
+
+        // 获取当前选中模型状态
+        function getIsSlim() {
+            let val = false;
+            radioList.forEach(item=>{
+                if(item.checked){
+                    val = item.value === "true";
+                }
+            })
+            return val;
+        }
+
+        // 文件载入监听
+        skinFile.addEventListener('change', async (e)=>{
+            const tip = document.getElementById("fileTip");
+            const file = e.target.files[0];
+            if(!file){
+                skinBlob = null;
+                tip.textContent = "未选择图片";
+                return;
+            }
+            if(file.type !== "image/png"){
+                tip.innerHTML = `<span class="error">必须上传PNG格式皮肤文件！</span>`;
+                skinFile.value = '';
+                skinBlob = null;
+                return;
+            }
+            skinBlob = await file.arrayBuffer();
+            tip.innerHTML = `<span class="success-text">✅ 已载入皮肤文件：${file.name}</span>`;
+        })
+
+        // 生成UUID
+        genUuidBtn.onclick = function(){
+            let newId;
+            do{
+                newId = generateUUID();
+            }while(uuidCache.has(newId));
+            uuidCache.add(newId);
+            uuidInput.value = newId;
+            document.getElementById("uuidTip").innerHTML = `<span class="success-text">✅ UUID已生成，无重复</span>`;
+            refreshJson();
+        }
+
+        // 更新预览JSON
+        function refreshJson(){
+            const uid = uuidInput.value;
+            const name = skinName.value.trim() || "自定义皮肤";
+            const slim = getIsSlim();
+            if(!uid) return jsonPreview.value = "";
+
+            const template = `{
+    /*
+     * 我的世界网易版皮肤注册配置文件
+     * 皮肤名称：${name}
+     * 唯一UUID：${uid}
+     * 手臂模型：${slim ? "纤细细手臂" : "原版宽手臂"}
+     * 工具生成，可自由修改下方参数
+     * ©2026 皮肤注册工具 猫娘辅助项目
+     */
+    "uuid": "${uid}",
+    "skin_name": "${name}",
+    "type": "player",
+    "geometry": "default",
+    "texture": "${uid}.png",
+    "is_slim": ${slim}
+}`;
+            jsonPreview.value = template;
+        }
+
+        // 监听输入与单选变动，实时刷新预览
+        skinName.addEventListener("input", refreshJson);
+        radioList.forEach(radio=>{
+            radio.addEventListener("change", refreshJson);
+        })
+        skinName.addEventListener('input', ()=> validateName(skinName.value));
+
+        // 仅下载JSON
+        downloadJsonBtn.onclick = function(){
+            const uid = uuidInput.value;
+            const name = skinName.value.trim();
+            if(!validateName(name)) return alert("皮肤名称不合法！");
+            if(!uid) return alert("请先生成UUID！");
+
+            const blob = new Blob([jsonPreview.value], {type:"application/json;charset=utf-8"});
+            saveAs(blob, "skin_info.json");
+        }
+
+        // ZIP打包（JSON+PNG）
+        packZipBtn.onclick = async function(){
+            const uid = uuidInput.value;
+            const name = skinName.value.trim();
+            if(!validateName(name)) return alert("皮肤名称不合法！");
+            if(!uid) return alert("请先生成UUID！");
+            if(!skinBlob) return alert("打包ZIP模式需要上传PNG皮肤文件！\n不需要图片请使用【仅下载skin_info.json】");
+
+            const zip = new JSZip();
+            zip.file(`${uid}.png`, skinBlob);
+            zip.file("skin_info.json", jsonPreview.value, {encoding:"utf-8"});
+
+            const zipData = await zip.generateAsync({type:"blob"});
+            saveAs(zipData, `${name}_皮肤注册包.zip`);
+        }
+    </script>
+</body>
+</html>
